@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: If you use Door Mazes, please cite it as below.
+type: software
+title: "Door Mazes: a world-model benchmark that memory can't solve"
+abstract: >-
+  Door Mazes is a goal-reaching benchmark for world models. Every task is an 8 x 8 maze that the model has never seen,
+  and its doors open only when the agent steps on a button elsewhere. Models learn from aimless play in 40 other mazes
+  and see only images. It comes with a grader, fixed task sets, the play data, an exact solver, hand-written rules, and
+  three small world models with the search that plans with them.
+authors:
+  - name: Door Mazes contributors
+repository-code: https://github.com/plouis01/door-mazes
+url: https://github.com/plouis01/door-mazes
+license: MIT
+version: 0.1.0
+date-released: "2026-12-17"
+keywords:
+  - world models
+  - JEPA
+  - benchmark
+  - planning
+  - mazes
+  - memorization

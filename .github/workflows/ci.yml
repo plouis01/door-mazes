@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install ruff==0.14.14 # Pinned, because new versions can format differently.
+      - run: ruff check doormazes
+      - run: ruff format --check doormazes
+
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest # The oldest versions that pyproject.toml allows.
+            python: "3.10"
+            numpy: numpy==2.2.*
+            torch: torch==2.4.*
+          - os: ubuntu-latest
+            python: "3.14"
+            numpy: numpy
+            torch: torch
+          - os: macos-latest
+            python: "3.14"
+            numpy: numpy
+            torch: torch
+          - os: windows-latest
+            python: "3.14"
+            numpy: numpy
+            torch: torch
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.numpy }}, ${{ matrix.torch }})
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install PyTorch and Door Mazes, as users get them
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            pip install "${{ matrix.torch }}" --index-url https://download.pytorch.org/whl/cpu
+          fi
+          pip install ".[test]" "${{ matrix.numpy }}" "${{ matrix.torch }}"
+      - run: pytest --durations=10
+      - name: Grade a policy that lives outside the repository
+        run: |
+          mkdir -p "$RUNNER_TEMP/mylab" && cd "$RUNNER_TEMP/mylab"
+          printf 'import torch\n\ndef make_policy(n_envs, device):\n    class P:\n        def reset(self, goal_images): pass\n        def act(self, images): return torch.zeros(n_envs, 2)\n    return P()\n' > mypolicy.py
+          python -m doormazes.grade --policy mypolicy --tasks 8 --device cpu --out r.jsonl
+          test -s r.jsonl
+      - name: Make the play data, and check it against the reference
+        run: python -m doormazes.play --out "$RUNNER_TEMP/play.pt" | tee "$RUNNER_TEMP/play.log" && grep -q "matches the reference" "$RUNNER_TEMP/play.log"

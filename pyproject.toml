@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]  # The first versions that read `license = "MIT"`.
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "doormazes"
+version = "0.1.0"
+description = "A world-model benchmark that memory can't solve: new mazes, with doors that open from buttons elsewhere"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "doormazes/LICENSE-jepa-dojo"]
+requires-python = ">=3.10"
+keywords = ["world models", "JEPA", "benchmark", "planning", "mazes", "memorization"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["numpy>=2.2", "torch>=2.4"]
+
+[project.urls]
+Repository = "https://github.com/plouis01/door-mazes"
+Issues = "https://github.com/plouis01/door-mazes/issues"
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+include = ["doormazes*"]
+
+[tool.setuptools.package-data]
+doormazes = ["data/*.npz", "baselines/weights/*.npz"]
+
+[tool.pytest.ini_options]
+testpaths = ["doormazes"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

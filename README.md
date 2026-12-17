@@ -1,0 +1,407 @@
+<h1 align="center">Door Mazes</h1>
+
+<p align="center">
+  <strong>A world-model benchmark that memory can't solve.</strong><br>
+  Every task is a maze that the model has never seen, and its doors open only from buttons elsewhere.
+</p>
+
+<p align="center">
+  <a href="https://github.com/plouis01/door-mazes/actions/workflows/ci.yml"><img src="https://github.com/plouis01/door-mazes/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/plouis01/door-mazes/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%2B-3776ab" alt="Python 3.10 or newer"></a>
+  <a href="https://github.com/plouis01/door-mazes/blob/main/doormazes/maze.py"><img src="https://img.shields.io/badge/physics-NumPy%2C%20no%20GPU-f47230" alt="The physics is NumPy and needs no GPU"></a>
+  <a href="https://github.com/plouis01/door-mazes/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-101828" alt="MIT licence"></a>
+</p>
+
+<p align="center">
+  <a href="#in-short"><strong>In short</strong></a> &middot;
+  <a href="#quick-start"><strong>Quick start</strong></a> &middot;
+  <a href="#the-task"><strong>The task</strong></a> &middot;
+  <a href="#results"><strong>Results</strong></a> &middot;
+  <a href="#write-a-policy"><strong>Write a policy</strong></a><br>
+  <a href="#the-training-data"><strong>The training data</strong></a> &middot;
+  <a href="#what-memory-can-do"><strong>What memory can do</strong></a> &middot;
+  <a href="#limits"><strong>Limits</strong></a>
+</p>
+
+<p align="center">
+  <img src="assets/tasks.png" width="480" alt="One task of each level, from top to bottom: no door, one door, two doors. Left, the first image of the task. Middle, the goal image: the agent at the goal and no doors left. Right, the way the solver takes, by way of the buttons.">
+</p>
+
+<p align="center"><sub>One task of each level: no door, one door, two doors. Left, what the model sees first. Middle, the
+goal image.<br>Right, the solver's way. Each door opens only once the agent has stepped on the button of its
+colour.</sub></p>
+
+World models are scored by how often they reach a goal in a small simulated world. Memory can earn that score: in LeWM's
+four worlds, copying actions from the training data solves 99.4% to 100% of the tasks, as
+[wmaudit](https://github.com/plouis01/wmaudit) shows. Door Mazes is built so that memory can't. Every task is a new
+maze, and the training data is aimless play in 40 other mazes. Some ways are closed by doors, and each door opens only
+when the agent steps on its button, at least 3 cells away. A model has to learn from the play how this world works, and
+then plan.
+
+This is version 0.1. It comes with a grader, fixed task sets, the play data, an exact solver, and three small world
+models with the search that plans with them.
+
+## In short
+
+- **Memory solves none of it.** Copying pieces of the play, as they were recorded or moved, turned and mirrored to
+  where the agent is, solves 0% of every level ([wmaudit's audit](#what-memory-can-do)). Told which button comes next,
+  it solves at most 8%. The pieces aren't the problem: with a planner that says where to go next, the same copying
+  solves 99.8% to 100%. What the play doesn't give away is the plan.
+- **Looking a few cells ahead doesn't help either.** A walker that sees the walls up to 2 cells away, remembers what it
+  has seen and is told which button comes next solves none of the tasks: those that it solves were left out. No
+  hand-written rule solves more than 10% of a level.
+- **A world model has to learn what a button does.** Trained on the play alone, from images, a small map model with a
+  search solves 90% of the level without doors, but 6% with one door and 0.5% with two. Told which button comes next,
+  it solves most of them, so it lacks the rule of the buttons, not the plan. With a second predictor that looks across
+  the whole map, it solves 98.3%, 66% and 35%.
+- **The same model scores 0% or 97%, depending on its planner.** On a first version without doors, a small map model
+  solved 0 of 300 tasks with LeWM's planner and LeWM's own settings, and 97% with a search over the cells that it
+  imagines. So every result says how the method plans.
+- **It runs on a laptop.** Grading a policy on all 1,200 dev tasks takes under 20 seconds on a laptop's CPU, plus the
+  policy's own time. The play data takes under a second, and comes out the same, bit for bit, on a Mac, Linux and
+  Windows.
+
+## Quick start
+
+You need Python 3.10 or later, NumPy and PyTorch. Nothing needs a GPU:
+
+```bash
+pip install git+https://github.com/plouis01/door-mazes
+```
+
+```bash
+python -m doormazes.grade --policy doormazes.policies.random_moves --split dev
+```
+
+That grades random moves on the 1,200 tasks of the dev set in under 20 seconds, and prints the share solved on each
+level, with a 95% interval. Random moves solve none of them. This makes the training data, 2,000 episodes of play:
+
+```bash
+python -m doormazes.play --out play.pt
+```
+
+To watch a world model find its way through doors, grade the best of the three that come with the benchmark, B, on the
+first 20 tasks of the level with one door:
+
+```bash
+python -m doormazes.grade --policy doormazes.baselines.search --policy-arg B \
+    --level one --tasks 20 --step-timeout 3600
+```
+
+It solves 14 of them, the same 14 as in the original run behind the [results](#results). Its search is slow. On a laptop
+with an M2, this took 81 seconds on the GPU (add `--device mps`) and 9 minutes on the CPU, with the same 14.
+
+## The task
+
+| | |
+|---|---|
+| Maze | 8 × 8 cells with walls between them, a new random maze for every task, with one way between any two cells. Positions are in cells. |
+| Doors | None, one or two, by level. A closed door stops the agent like a wall. Its button is a square of the same colour, blue or yellow, in a cell at least 3 cells from the door. As soon as the agent's centre is in that cell, the button and its door are gone for good. Every door has to be opened on the way to the goal, and costs a detour. |
+| Images | 64 × 64 RGB, 8 pixels per cell: white floor, black walls, a red agent, doors and buttons in colour. The goal image shows the agent at the goal and no doors left. |
+| Action | A move of up to 0.25 cells along each axis, in [-1, 1]² × 0.25. The agent is a disc of radius 0.2 cells that slides along walls. |
+| Success | The agent's centre within 0.5 cells of the goal's at the end of a step |
+| Time limit | 90 steps. The solver takes exactly 60 on every task, the ways to the buttons included, so the levels differ in nothing but the doors. |
+| Task sets | `dev` and `test`, 400 tasks per level each, shipped as files in `doormazes/data` so that every machine grades the same tasks. They were drawn from seeds 1001 and 1002. |
+| Score | The share solved on each level, with a 95% Wilson interval, and how every task ended |
+
+Tune on `dev` and report `test`, ideally running `test` once per method. Both sets are public, so keeping `test` clean
+is up to you.
+
+<details>
+<summary><strong>How the tasks are chosen,</strong> and the physics</summary>
+<br>
+
+`tasks.py` draws a maze and a goal, puts each door somewhere on the way to the goal, and each button in a random cell
+far enough from its door. A task starts in a cell from which the solver takes exactly 60 steps, every door is needed,
+and opening it is a detour. Then it leaves out every task that a short-sighted walker solves in time: one that sees the
+walls up to 2 cells away, remembers what it has seen, and is told which button comes next, also if it goes against its
+judgement at the first, second, third or fourth fork of each part of the way. Each maze gives one task at most. Of the
+tasks that fit a level, 20% are kept with no door, 8% with one door and 5% with two.
+
+`maze.py` is plain NumPy in float64. Two substeps per step keep the agent from ever jumping a wall, and a post on every
+corner of a cell keeps it from cutting corners. `tests/test_maze.py` checks that the agent only ever crosses sides that
+are open at the time.
+
+</details>
+
+## Results
+
+The share of the dev set solved, 400 tasks per level, in 90 steps:
+
+| Method | Learned from | No door | One door | Two doors |
+|---|---|---|---|---|
+| Do nothing, random moves (`policies`) | nothing | 0.000 | 0.000 | 0.000 |
+| Copying the play, as recorded or moved, turned and mirrored ([wmaudit](#what-memory-can-do))† | play | 0.000 | 0.000 | 0.000 |
+| Best hand-written rule, told which button comes next (`reference.py --rule all`)\* | nothing | 0.075 | 0.085 | 0.095 |
+| Copying pieces of play, moved, turned and mirrored, told which button comes next† | play | 0.010 | 0.028 | 0.080 |
+| Shooting with the true physics, 24 steps ahead, told which button comes next† | nothing | 0.010 | 0.040 | 0.035 |
+| A: a map world model, with a search (`baselines.search`, `A`)† | play | 0.900 | 0.060 | 0.005 |
+| A, trained on to draw the frames, with a search (`A-draws`)† | play | 0.983 | 0.050 | 0.003 |
+| B: the same, plus a predictor that looks across the whole map, with a search (`B`)† | play | 0.983 | 0.660 | 0.350 |
+| The same search with perfect predictions† | nothing; it knows the physics | 1.000 | 1.000 | 1.000 |
+| Solver (`reference.py`) | nothing; it knows the maze | 1.000 | 1.000 | 1.000 |
+
+So the level without doors is the control: a model that fails it can't plan, or can't see. The doors set the models
+apart: B solves 60 and 34.5 points more than A on the two door levels, far more than chance can explain on 400 tasks.
+On the test set, each world model solved about as many tasks as on the dev set.
+
+\* It knows the walls of the cells that it has come through, and someone has planned the order of the buttons for it.
+The best of 16 rules on each level, and no rule is the best on all three: on dev, greedy towards the goal, else follow
+the left wall (no door, one door) or the right wall (two doors), and on test the same with the other wall. Without being
+told which button comes next, no rule solves more than 1.8% of a level with doors, on either set.
+
+† Measured with the code in which this benchmark was first built, which isn't in this repository. For the rules, that
+code ends every dev and test task as this grader does. For the world models, see [below](#the-world-models). This
+repository has neither the code for copying, for shooting and for the search with perfect predictions, nor the code
+that trained the models, nor wmaudit's adapter.
+
+<details>
+<summary><strong>The test set,</strong> and the 95% intervals</summary>
+<br>
+
+The dev set, with 95% Wilson intervals:
+
+| Method | No door | One door | Two doors |
+|---|---|---|---|
+| Do nothing, random moves | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) |
+| Best hand-written rule, told which button comes next\* | 0.075 (0.053–0.105) | 0.085 (0.061–0.116) | 0.095 (0.070–0.128) |
+| Copying pieces of play, told which button comes next† | 0.010 (0.004–0.025) | 0.028 (0.015–0.049) | 0.080 (0.057–0.111) |
+| Shooting with the true physics, told which button comes next† | 0.010 (0.004–0.025) | 0.040 (0.025–0.064) | 0.035 (0.021–0.058) |
+| A† | 0.900 (0.867–0.926) | 0.060 (0.041–0.088) | 0.005 (0.001–0.018) |
+| A-draws† | 0.983 (0.964–0.991) | 0.050 (0.033–0.076) | 0.003 (0.000–0.014) |
+| B† | 0.983 (0.964–0.991) | 0.660 (0.612–0.705) | 0.350 (0.305–0.398) |
+| The same search with perfect predictions† | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
+| Solver | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
+
+The test set, the same way. Shooting and the search with perfect predictions weren't run on it. On every level, each
+world model solved about as many test tasks as dev tasks (Fisher's exact test, p > 0.2 for all nine).
+
+| Method | No door | One door | Two doors |
+|---|---|---|---|
+| Do nothing, random moves | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) |
+| Best hand-written rule, told which button comes next\* | 0.080 (0.057–0.111) | 0.083 (0.059–0.114) | 0.090 (0.066–0.122) |
+| Copying pieces of play, told which button comes next† | 0.005 (0.001–0.018) | 0.015 (0.007–0.032) | 0.075 (0.053–0.105) |
+| A† | 0.902 (0.869–0.928) | 0.068 (0.047–0.096) | 0.000 (0.000–0.010) |
+| A-draws† | 0.988 (0.971–0.995) | 0.072 (0.051–0.102) | 0.000 (0.000–0.010) |
+| B† | 0.968 (0.945–0.981) | 0.670 (0.622–0.714) | 0.323 (0.279–0.370) |
+| Solver | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
+
+</details>
+
+### The world models
+
+The three world models learn from the play alone and see only images. Each was trained once, on a laptop's GPU.
+
+- **A** is a map model with a place for each cell (254,000 parameters, 71 minutes of training). Its predictor looks at
+  each place and its neighbours, so it can't foresee that a door far away opens. Told which button comes next, it solves
+  0.930, 0.870 and 0.890 of the first 100 dev tasks of each level: it lacks the rule of the buttons, not the plan.
+- **A, trained on to draw the frames** is A after 2,000 more steps in which it also learns to draw the frames from its
+  maps, so that its maps keep the colours of doors and buttons.
+- **B** adds to it a small predictor that sums up the whole map (87,000 parameters, 51 minutes). It learns from the
+  thousandth of the play's steps in which the image changes most, which are found from the frames alone. It isn't told
+  what doors and buttons are, nor which belong together, but it was designed knowing that something far from the agent
+  can change.
+
+All three plan with the same breadth-first search over the cells that they imagine. Because it tries thousands of
+imagined steps, it doubts what the model imagines: it believes that the agent can go through a side of a cell, or that
+a door has opened, only if at least 2 of the steps that tried it, and 40% of them, agree. Without that doubt, one false
+alarm opens a door in its imagination, and it plans through a door that is still closed. The solver and the search with
+perfect predictions show that every task can be solved in time. Seen through B, perfect predictions still solve 1.000,
+0.980 and 0.990 of the first 100 dev tasks of each level, so B's eyes aren't what holds it back.
+
+<details>
+<summary><strong>Running the world models,</strong> and how close a run comes to the results</summary>
+<br>
+
+`doormazes/baselines` holds the three models, each a plain `.npz` file of about 1 MB, and the search, as a policy for
+the grader. `--policy-arg` is `A`, `A-draws` or `B`:
+
+```bash
+python -m doormazes.grade --policy doormazes.baselines.search --policy-arg B --split dev \
+    --step-timeout 3600 --trained-on "play 400k" \
+    --planner "breadth-first search over imagined cells, 8,000 states"
+```
+
+Every 12 steps, the search plans for all tasks, 20 at a time. For 1,200 tasks, one such step can take many minutes, so
+it needs a much longer `--step-timeout` than the default. On the GPU of a laptop (an M2), the original runs of all 1,200
+dev tasks took about 20 minutes with A and 75 with B, which imagines many more states once something has changed.
+Besides the weights, a checkpoint holds what else the search needs, found from the play after training, without true
+positions: how to turn the model's own frame of reference into cells of its map, and how much a place far from the agent
+has to change for the search to notice.
+
+A run through this grader isn't quite the original run of the results. The original search drew its own images from the
+true state, rounding them twice, and planned only for the tasks that weren't solved yet. Through the grader, it gets
+images rounded once, and it can't tell which tasks are solved, so it plans for all of them. Tiny differences in the
+numbers can change what a search finds, yet on the first 100 tasks of each level of seed 100, on which the search was
+tuned, they changed nothing. A solved 91, 7 and 0 of them, and B 99, 72 and 35, task for task the same in the original
+runs, in runs of the original code shown the tasks as the grader shows them, and in runs of this policy through the
+grader. A-draws runs the same code as A, with weights that give the original numbers.
+
+What does change outcomes is which tasks are searched together. The search tries steps 1,024 at a time, for all 20 tasks
+of a group together, and after each part it believes what enough of the steps tried so far agree on. Where those parts
+end depends on the other tasks of the group, and so can what it believes. A full run groups each level's tasks 20 by 20,
+in order, so grade a multiple of 20 tasks per level to get the outcomes of the results. Through this grader, on a
+laptop's GPU, B's first 20 dev tasks with one door and with two ended task for task as in the original runs. Graded with
+`--tasks 10`, which groups them otherwise, 7 of the 30 tasks (the first 10 of each level) ended differently, though B
+solved about as many: 10, 8 and 5 of 10, against 10, 7 and 5. The hardware made no difference: the laptop's CPU and its
+GPU ended all 30 the same way.
+
+</details>
+
+## Write a policy
+
+A policy is any Python module with a `make_policy(n_envs, device)` function, which can take a third argument such as a
+checkpoint path. It gets the goal images once and the current images at every step, and returns actions:
+
+```python
+# mylab/policy.py
+import torch
+
+
+class Policy:
+    def __init__(self, n_envs, device, ckpt=None):
+        self.n = n_envs
+
+    def reset(self, goal_images):  # uint8 [B, 64, 64, 3], once at the start
+        self.goal = goal_images
+
+    def act(self, images):  # uint8 [B, 64, 64, 3], every step
+        return torch.zeros(self.n, 2)  # float [B, 2] in [-1, 1]
+
+
+def make_policy(n_envs, device, arg=None):
+    return Policy(n_envs, device, arg)
+```
+
+```bash
+python -m doormazes.grade --policy mylab.policy --policy-arg ckpt.pt --split dev
+```
+
+```bash
+python -m doormazes.grade --policy mylab.policy --policy-arg ckpt.pt --split test \
+    --trained-on "play 400k" --planner "CEM, 300 samples, 30 rounds, 25 steps ahead" \
+    --out results.jsonl
+```
+
+The tasks of all levels run as one batch of 1,200, level after level: rows 0–399 have no door, 400–799 one and
+800–1199 two. `--level one` grades one level alone. The policy runs in a process of its own and gets only images. If
+that process imports the benchmark's internals (its mazes, tasks, rules, renderer, play data, grader or solver), the
+result lists them under `"privileged"`.
+
+**Say how your method plans.** The same model can score anywhere from 0 to 97% depending on its planner. So every result
+says what the method learned from (`--trained-on`) and how it chooses actions (`--planner`). The result also has every
+task's outcome, one character per task, so that two methods graded on the same tasks can be compared task by task, with
+McNemar's test, which tells smaller differences apart than comparing the two shares.
+
+[`doormazes/baselines/search.py`](https://github.com/plouis01/door-mazes/blob/main/doormazes/baselines/search.py) is a
+complete example: a world model loaded from a checkpoint, with a planner that sees nothing but images.
+
+## The training data
+
+```bash
+python -m doormazes.play --out play.pt  # 2,000 episodes × 200 steps, about 7 MB
+```
+
+An agent wanders at random through 40 mazes, 50 episodes in each. Each action is uniform in [-1, 1]² and held for 1 to
+8 steps. Every episode has two doors and their buttons in new places, so the walls repeat across episodes and the doors
+don't. The agent walks into a button in 379 of the 2,000 episodes, 395 times in all, which is about one step in a
+thousand. The play has digest `e8a9b761eee2`, and the command tells you whether yours matches. The first 500 episodes
+are the 100k-step size, and still cover all 40 mazes.
+
+The file holds positions, actions, which doors are open, and the mazes. To get frames, draw them with the grader's own
+renderer:
+
+```python
+import torch
+
+from doormazes.play import frames  # Fine for training; keep it out of the graded policy.
+
+# position [E, 201, 2], action [E, 200, 2], scene [E, 201], open, door and button
+arrays = torch.load("play.pt")["arrays"]
+images = frames(arrays, 0)  # uint8 [201, 64, 64, 3], the first episode
+```
+
+## What memory can do
+
+[wmaudit](https://github.com/plouis01/wmaudit) runs policies that learn nothing on a benchmark's own tasks. Its lookups
+copy the play: they find the piece of play that starts nearest to where the agent is and ends nearest to the goal, play
+its first recorded action, and look again after every step. They compare frames in two ways: by the agent's position
+together with the maze's open sides and the doors and buttons that are left, or by the position alone, so that moves
+recorded in another maze match at the same place. The lookup with moved pieces also shifts pieces of play by whole
+cells, turns them by quarter turns and mirrors them, to wherever the agent is. On the dev set, with 2,000 episodes of
+play (402,000 frames) and 90 steps per task:
+
+| Level | Do nothing | Random actions | Straight to the goal | Copying | Copying moved pieces | Solver | Solution in the play | Flags |
+|---|---|---|---|---|---|---|---|---|
+| No door | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% | 0.0% | none |
+| One door | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% | 0.0% | none |
+| Two doors | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% | 0.0% | none |
+
+"Copying" is the better of the two lookups; both solve 0.0%. "Solution in the play" counts the tasks that some recorded
+piece solves, as it was recorded or moved. None of wmaudit's checks flags a problem: of 400 recorded pieces per level
+moved to a start and tried, 81.0%, 75.8% and 73.5% went where the maze's symmetry says they should, well above the 40%
+that wmaudit asks for. This was made with wmaudit 0.4.0 and an adapter for this benchmark that isn't in this repository.
+
+The lookups look only at the true state, so they know more than a model that sees images. A score of 0% doesn't prove
+that no memory could help, but the pieces are there: the copying policy of the results solves 99.8% to 100% once a
+planner tells it where to go next.
+
+## Limits
+
+- Each world model was trained once. B beats A by far more than the luck of the tasks, but one model of each kind
+  doesn't show which kind is better.
+- The rows marked † come from code that isn't in this repository. The world models and their search are here, and
+  through this grader they gave the original outcomes, task for task, on the 300 tasks on which the search was tuned,
+  and B on its first 20 dev tasks with one door and with two. But they haven't been run through it on all of the dev
+  and test sets.
+- The test set isn't fresh for the three world models: they played it once, after their settings were chosen.
+- The search's settings were chosen on other tasks, the first 100 of each level of seed 100, never on the dev or test
+  sets.
+- How a world model's search ends a task can depend on the other tasks that it searches with (see
+  [the world models](#the-world-models)). Compare shares, or outcomes task by task between runs that grade the same
+  tasks.
+- Drawing tasks again from a seed (`--seed`) gives the same mazes on any machine, but on another kind of CPU, starts and
+  goals can differ in their last bits. That is why the dev and test sets ship as files.
+
+## Related work
+
+- [PLDM](https://arxiv.org/abs/2502.14819) learns latent dynamics from reward-free data and plans with them, also in
+  maze layouts that it hasn't seen. Door Mazes asks the same of a model, and adds doors that open from buttons
+  elsewhere.
+- [JEPA Dojo](https://github.com/halcdev/jepa-dojo) is a series of benchmarks for JEPA world models, starting with
+  Push-T Pro. The grader, its policy interface and the layout of this package follow JEPA Dojo's.
+- [wmaudit](https://github.com/plouis01/wmaudit) audits goal-reaching benchmarks for world models. Door Mazes passes all
+  of its checks.
+- [LeWM](https://arxiv.org/abs/2603.19312) is a JEPA world model that plans with the cross-entropy method. With its
+  planner and settings, a small map model solved none of the 300 tasks of this benchmark's first version.
+
+## Contribute
+
+Is a number here wrong, or do you have a model to add to the results? Please open an issue. To change the code, install
+it from a clone and run the tests, which take about a minute on a laptop's CPU:
+
+```bash
+pip install -e ".[test]"
+```
+
+```bash
+pytest
+```
+
+## Cite
+
+```bibtex
+@software{doormazes,
+  title  = {Door Mazes: a world-model benchmark that memory can't solve},
+  author = {{Door Mazes contributors}},
+  url    = {https://github.com/plouis01/door-mazes},
+  year   = {2026}
+}
+```
+
+## Licence
+
+[MIT](https://github.com/plouis01/door-mazes/blob/main/LICENSE). Parts of the grader and of the commands, the trivial
+policies and the grader's tests are adapted from [JEPA Dojo](https://github.com/halcdev/jepa-dojo). Its licence is MIT
+as well, and asks that [its copyright
+notice](https://github.com/plouis01/door-mazes/blob/main/doormazes/LICENSE-jepa-dojo) stays with them.
