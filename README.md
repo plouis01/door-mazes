@@ -42,8 +42,8 @@ when the agent steps on its button, at least 3 cells away. A model has to learn 
 then plan.
 
 This is version 0.1. It comes with a grader, fixed task sets, the play data, an exact solver, baselines that copy the
-play or plan with the true physics, and three small world models, with the code that trains them and the search that
-plans with them.
+play or plan with the true physics, and three small world models, with the code that trains them and two planners: a
+search, and LeWM's.
 
 ## In short
 
@@ -58,9 +58,9 @@ plans with them.
   search solves 90% of the level without doors, but 6% with one door and 0.5% with two. Told which button comes next,
   it solves most of them, so it lacks the rule of the buttons, not the plan. With a second predictor that looks across
   the whole map, it solves 98.3%, 66% and 35%.
-- **The same model scores 0% or 97%, depending on its planner.** On a first version without doors, a small map model
-  solved 0 of 300 tasks with LeWM's planner and LeWM's own settings, and 97% with a search over the cells that it
-  imagines. So every result says how the method plans.
+- **The same model scores 98% or 0%, depending on its planner.** On the level without doors, the best of them, B,
+  solves 98.3% with a search over the cells that it imagines, and none of the 400 tasks with LeWM's planner and LeWM's
+  own settings. So every result says how the method plans.
 - **It runs on a laptop.** Grading a policy on all 1,200 dev tasks takes under 20 seconds on a laptop's CPU, plus the
   policy's own time. The play data takes under a second, and comes out the same, bit for bit, on a Mac, Linux and
   Windows.
@@ -255,6 +255,14 @@ alarm opens a door in its imagination, and it plans through a door that is still
 perfect predictions show that every task can be solved in time. Seen through B, perfect predictions still solve 1.000,
 0.980 and 0.990 of the first 100 dev tasks of each level, so B's eyes aren't what holds it back.
 
+The planner matters as much as the model. LeWM's is in this repository too (`doormazes/baselines/cem.py`), with LeWM's
+own settings: it tries random sequences of 25 actions, and goes on from those after which the model's map is most like
+that of the goal image. With it, B solves none of the 400 dev tasks without doors, where the search solves 98.3%. It
+does reach goals that are 2 cells away. But LeWM uses these settings for goals 25 steps ahead, and here they are 60
+steps away, at least 17 cells. To B, places 3 to 8 cells from a goal all look about equally unlike it, so from afar this
+planner can't tell which way leads closer. `tests/test_cem.py` shows both. That is a result for the models here. It says
+nothing about LeWM's own model, which hasn't been tried on Door Mazes yet.
+
 <details>
 <summary><strong>Training the world models</strong></summary>
 <br>
@@ -288,6 +296,18 @@ python -m doormazes.grade --policy doormazes.baselines.search --policy-arg B --s
     --step-timeout 3600 --trained-on "play 400k" \
     --planner "breadth-first search over imagined cells, 8,000 states"
 ```
+
+LeWM's planner runs the same way:
+
+```bash
+python -m doormazes.grade --policy doormazes.baselines.cem --policy-arg B --split dev --level none \
+    --step-timeout 7200 --trained-on "play 400k" \
+    --planner "LeWM's: cross-entropy method, distance of latent states"
+```
+
+It plans every 25 steps, and each time it imagines 117,000 steps of the model per task. That took 96 minutes for the
+level without doors, on the GPU of a laptop (an M2). `tests/test_cem.py` compares its plans, number for number, with the
+loop of stable-worldmodel 0.0.5, which LeWM's evaluation uses.
 
 Every 12 steps, the search plans for all tasks, 20 at a time. For 1,200 tasks, one such step can take many minutes, so
 it needs a much longer `--step-timeout` than the default. On the GPU of a laptop (an M2), the original runs of all 1,200
@@ -431,8 +451,6 @@ tells it where to go next.
 - The rows marked † are the original runs. Through this grader, the world models gave the original outcomes, task for
   task, on the 300 tasks on which the search was tuned, and B on its first 20 dev tasks with one door and with two. But
   they haven't been run through it on all of the dev and test sets.
-- The first version of this benchmark, without doors, isn't in this repository, nor is LeWM's planner. So the 0 and the
-  97% of the same model with two planners can't be repeated here.
 - The test set isn't fresh for the three world models: they played it once, after their settings were chosen.
 - The search's settings were chosen on other tasks, the first 100 of each level of seed 100, never on the dev or test
   sets.
@@ -451,8 +469,8 @@ tells it where to go next.
   Push-T Pro. The grader, its policy interface and the layout of this package follow JEPA Dojo's.
 - [wmaudit](https://github.com/plouis01/wmaudit) audits goal-reaching benchmarks for world models. Door Mazes passes all
   of its checks.
-- [LeWM](https://arxiv.org/abs/2603.19312) is a JEPA world model that plans with the cross-entropy method. With its
-  planner and settings, a small map model solved none of the 300 tasks of this benchmark's first version.
+- [LeWM](https://arxiv.org/abs/2603.19312) is a JEPA world model that plans with the cross-entropy method.
+  `doormazes/baselines/cem.py` is that planner, for the world models here.
 
 ## Contribute
 

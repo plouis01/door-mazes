@@ -149,6 +149,9 @@ class Searcher:
         self.mind, self.square, self.near, self.depth, self.most = mind, square, near, depth, most
         self.replan, self.together = replan, together
 
+    def start(self, goal_images: Tensor) -> None:
+        self.mind.start(goal_images, self.together)
+
     def tensor(self, x: np.ndarray) -> Tensor:
         return torch.tensor(x, dtype=torch.float32 if x.dtype.kind == "f" else torch.long, device=self.mind.device)
 
@@ -263,29 +266,28 @@ class Searcher:
         return result
 
 
-class SearchPolicy:
-    """Searches for every task every `replan` steps, `together` tasks at a time, and plays the plan until then. It
-    can't tell which tasks are solved, so it searches for all of them."""
+class PlanPolicy:
+    """Plans for every task every `replan` steps, `together` tasks at a time, and plays the plan until then. It can't
+    tell which tasks are solved, so it plans for all of them. The planner is a `Searcher`, or LeWM's in `cem.py`."""
 
-    def __init__(self, n_envs: int, device: str, checkpoint: str):
-        world, compass, enough = load(checkpoint, torch.device(device))
-        self.searcher, self.n = Searcher(Mind(world, compass, enough)), n_envs
+    def __init__(self, n_envs: int, planner):
+        self.planner, self.n = planner, n_envs
 
     @torch.no_grad()
     def reset(self, goal_images: Tensor) -> None:
-        self.searcher.mind.start(goal_images, self.searcher.together)
-        self.played, self.plan = 0, np.zeros((self.n, self.searcher.replan, 2))
+        self.planner.start(goal_images)
+        self.played, self.plan = 0, np.zeros((self.n, self.planner.replan, 2))
 
     @torch.no_grad()
     def act(self, images: Tensor) -> np.ndarray:
-        searcher = self.searcher
-        if self.played % searcher.replan == 0:
-            tasks = np.arange(self.n)
-            for some in np.split(tasks, np.arange(searcher.together, len(tasks), searcher.together)):
-                states = searcher.mind.see(images[torch.from_numpy(some)])
-                self.plan[some] = searcher.search(searcher.tensor(some), states).cpu().numpy()
+        planner = self.planner
+        if self.played % planner.replan == 0:
+            tasks = torch.arange(self.n)
+            for some in tasks.split(planner.together):
+                states = planner.mind.see(images[some])
+                self.plan[some.numpy()] = planner.search(some.to(states.device), states).cpu().numpy()
         self.played += 1
-        return self.plan[:, (self.played - 1) % searcher.replan].copy()
+        return self.plan[:, (self.played - 1) % planner.replan].copy()
 
 
 def checkpoint(name: str) -> str:
@@ -293,6 +295,11 @@ def checkpoint(name: str) -> str:
     return name if os.path.exists(name) else os.path.join(WEIGHTS, f"{name}.npz")
 
 
-def make_policy(n_envs: int, device: str, arg: str = "B") -> SearchPolicy:
+def recall(name: str, device: str) -> Mind:
+    """A world model ready to imagine with. `name` is as in `checkpoint`."""
+    return Mind(*load(checkpoint(name), torch.device(device)))
+
+
+def make_policy(n_envs: int, device: str, arg: str = "B") -> PlanPolicy:
     """`arg` is A, A-draws or B, the models of the results, or the path of a checkpoint."""
-    return SearchPolicy(n_envs, device, checkpoint(arg))
+    return PlanPolicy(n_envs, Searcher(recall(arg, device)))
