@@ -24,12 +24,15 @@
 </p>
 
 <p align="center">
-  <img src="assets/tasks.png" width="480" alt="One task of each level, from top to bottom: no door, one door, two doors. Left, the first image of the task. Middle, the goal image: the agent at the goal and no doors left. Right, the way the solver takes, by way of the buttons.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/two-doors-dark.gif">
+    <img src="assets/two-doors-light.gif" width="760" alt="Animation of one task, a maze with two closed doors, tried in two ways. Left, copying the training data: the agent walks up to the wall beside the goal and stays stuck there, because the door is closed. Right, a world model with a search: the agent steps on the yellow button, goes through the yellow door to the blue button, comes back through the blue door and reaches the goal in 53 steps.">
+  </picture>
 </p>
 
-<p align="center"><sub>One task of each level: no door, one door, two doors. Left, what the model sees first. Middle, the
-goal image.<br>Right, the solver's way. Each door opens only once the agent has stepped on the button of its
-colour.</sub></p>
+<p align="center"><sub>A task with two doors, tried in two ways. Left, copying the training data: the agent gets stuck beside the
+goal, whose door is closed.<br>Right, the world model B: it presses both buttons and gets there. It solves 35% of these
+tasks, and copying none.</sub></p>
 
 World models are scored by how often they reach a goal in a small simulated world. Memory can earn that score: in LeWM's
 four worlds, copying actions from the training data solves 99.4% to 100% of the tasks, as
@@ -92,6 +95,14 @@ It solves 14 of them, the same 14 as in the original run behind the [results](#r
 with an M2, this took 81 seconds on the GPU (add `--device mps`) and 9 minutes on the CPU, with the same 14.
 
 ## The task
+
+<p align="center">
+  <img src="assets/tasks.png" width="480" alt="One task of each level, from top to bottom: no door, one door, two doors. Left, the first image of the task. Middle, the goal image: the agent at the goal and no doors left. Right, the way the solver takes, by way of the buttons.">
+</p>
+
+<p align="center"><sub>One task of each level: no door, one door, two doors. Left, what the model sees first. Middle, the
+goal image.<br>Right, the solver's way. Each door opens only once the agent has stepped on the button of its
+colour.</sub></p>
 
 | | |
 |---|---|
