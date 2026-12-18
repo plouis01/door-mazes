@@ -5,9 +5,10 @@ A latent state is a map: 8 x 8 places with 32 numbers each, so that what the pre
 holds in every other place. The first predictor looks at every place and its neighbours. B has a second one, which sums
 up the whole map, for what the first can't see: that something happens in one place and changes another far away.
 
-The models learned from the frames and actions of the play alone. The weights here leave out two parts of the models as
-they were trained: a probe, which learned to read the agent's true position for measurements and had no influence on the
-rest, and the head with which two of them learned to draw the frames. The search uses neither.
+The models learned from the frames and actions of the play alone (see `train.py`). The weights here leave out two parts
+of the models as they were trained: a probe, which learned to read the agent's true position for measurements, and the
+head with which two of them learned to draw the frames. The search uses neither. The probe taught the rest nothing: its
+gradients stopped at its input, and only counted when the gradients of all parts were clipped together.
 """
 
 from __future__ import annotations

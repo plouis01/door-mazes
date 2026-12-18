@@ -41,15 +41,16 @@ maze, and the training data is aimless play in 40 other mazes. Some ways are clo
 when the agent steps on its button, at least 3 cells away. A model has to learn from the play how this world works, and
 then plan.
 
-This is version 0.1. It comes with a grader, fixed task sets, the play data, an exact solver, and three small world
-models with the search that plans with them.
+This is version 0.1. It comes with a grader, fixed task sets, the play data, an exact solver, baselines that copy the
+play or plan with the true physics, and three small world models, with the code that trains them and the search that
+plans with them.
 
 ## In short
 
-- **Memory solves none of it.** Copying pieces of the play, as they were recorded or moved, turned and mirrored to
-  where the agent is, solves 0% of every level ([wmaudit's audit](#what-memory-can-do)). Told which button comes next,
-  it solves at most 8%. The pieces aren't the problem: with a planner that says where to go next, the same copying
-  solves 99.8% to 100%. What the play doesn't give away is the plan.
+- **Memory solves almost none of it.** Copying pieces of the play, moved, turned and mirrored to where the agent is,
+  solves at most 1% of a level, and [wmaudit's copying](#what-memory-can-do) solves nothing at all. Told which button
+  comes next, copying solves at most 8.5%. The pieces aren't the problem: with a planner that says where to go next,
+  they solve every task. What the play doesn't give away is the plan.
 - **Looking a few cells ahead doesn't help either.** A walker that sees the walls up to 2 cells away, remembers what it
   has seen and is told which button comes next solves none of the tasks: those that it solves were left out. No
   hand-written rule solves more than 10% of a level.
@@ -142,14 +143,14 @@ The share of the dev set solved, 400 tasks per level, in 90 steps:
 | Method | Learned from | No door | One door | Two doors |
 |---|---|---|---|---|
 | Do nothing, random moves (`policies`) | nothing | 0.000 | 0.000 | 0.000 |
-| Copying the play, as recorded or moved, turned and mirrored ([wmaudit](#what-memory-can-do))† | play | 0.000 | 0.000 | 0.000 |
+| Copying the play, as recorded or moved, turned and mirrored ([wmaudit](#what-memory-can-do)) | play | 0.000 | 0.000 | 0.000 |
 | Best hand-written rule, told which button comes next (`reference.py --rule all`)\* | nothing | 0.075 | 0.085 | 0.095 |
-| Copying pieces of play, moved, turned and mirrored, told which button comes next† | play | 0.010 | 0.028 | 0.080 |
-| Shooting with the true physics, 24 steps ahead, told which button comes next† | nothing | 0.010 | 0.040 | 0.035 |
+| Copying pieces of play, moved, turned and mirrored, told which button comes next (`--baseline copying`) | play | 0.010 | 0.030 | 0.085 |
+| Shooting with the true physics, 24 steps ahead, told which button comes next (`--baseline shooting`) | nothing | 0.010 | 0.040 | 0.035 |
 | A: a map world model, with a search (`baselines.search`, `A`)† | play | 0.900 | 0.060 | 0.005 |
 | A, trained on to draw the frames, with a search (`A-draws`)† | play | 0.983 | 0.050 | 0.003 |
 | B: the same, plus a predictor that looks across the whole map, with a search (`B`)† | play | 0.983 | 0.660 | 0.350 |
-| The same search with perfect predictions† | nothing; it knows the physics | 1.000 | 1.000 | 1.000 |
+| The same search with perfect predictions (`--baseline perfect`) | nothing; it knows the physics | 1.000 | 1.000 | 1.000 |
 | Solver (`reference.py`) | nothing; it knows the maze | 1.000 | 1.000 | 1.000 |
 
 So the level without doors is the control: a model that fails it can't plan, or can't see. The doors set the models
@@ -161,10 +162,41 @@ The best of 16 rules on each level, and no rule is the best on all three: on dev
 the left wall (no door, one door) or the right wall (two doors), and on test the same with the other wall. Without being
 told which button comes next, no rule solves more than 1.8% of a level with doors, on either set.
 
-† Measured with the code in which this benchmark was first built, which isn't in this repository. For the rules, that
-code ends every dev and test task as this grader does. For the world models, see [below](#the-world-models). This
-repository has neither the code for copying, for shooting and for the search with perfect predictions, nor the code
-that trained the models, nor wmaudit's adapter.
+† The original runs, with the code in which this benchmark was first built. The models, their training and their search
+are in this repository, and [below](#the-world-models) is how close they come to these runs.
+
+<details>
+<summary><strong>Running the baselines,</strong> and what each of them does</summary>
+<br>
+
+The rules and the baselines read the agent's true position and the true walls, so they aren't methods. They run in the
+grader's own process, and with `--out` they write how every task ended, like the grader:
+
+```bash
+python -m doormazes.reference --split dev --rule all
+```
+
+```bash
+python -m doormazes.reference --split dev --baseline copying
+```
+
+The other baselines are `shooting`, `perfect`, `told` and `seen`, and `--level one` runs one level alone.
+
+- **`copying`** takes all recorded pieces of up to 100 steps whose way fits the walls here, in all 8 ways to turn and
+  mirror them. It picks the one that would end closest to the goal, plays its first 3 actions, and looks again. It does
+  so in five ways: alone, at an extra cost for each time that the agent has been in the cell where a piece ends, both
+  also told which button comes next, and with a planner that says which cell to go to next. The table has the strongest
+  of them without that planner. Alone, it solves 0.010, 0.000 and 0.000 of the dev set. All five take about 20 minutes
+  on a laptop.
+- **`shooting`** plans like LeWM and PLDM, with the cross-entropy method: 10 rounds of 1,000 sequences of actions, 24
+  steps ahead, each round drawn around the 20 that ended nearest to the goal, and a new plan every 4 steps. Its model
+  is the true physics, and "nearest" is the straight line to the goal. Not told which button comes next, it solves
+  0.010, 0.000 and 0.000 of the dev set. Both take up to half an hour per level.
+- **`perfect`** is the search of the world models with the true physics in place of a model. It takes about a minute.
+- **`told`** and **`seen`** are controls for a world model, `--model A` or another one, with `--device` for where it
+  runs. Their numbers are [below](#the-world-models), on the first 100 tasks of each level (`--tasks 100`).
+
+</details>
 
 <details>
 <summary><strong>The test set,</strong> and the 95% intervals</summary>
@@ -176,36 +208,39 @@ The dev set, with 95% Wilson intervals:
 |---|---|---|---|
 | Do nothing, random moves | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) |
 | Best hand-written rule, told which button comes next\* | 0.075 (0.053–0.105) | 0.085 (0.061–0.116) | 0.095 (0.070–0.128) |
-| Copying pieces of play, told which button comes next† | 0.010 (0.004–0.025) | 0.028 (0.015–0.049) | 0.080 (0.057–0.111) |
-| Shooting with the true physics, told which button comes next† | 0.010 (0.004–0.025) | 0.040 (0.025–0.064) | 0.035 (0.021–0.058) |
+| Copying pieces of play, told which button comes next | 0.010 (0.004–0.025) | 0.030 (0.017–0.052) | 0.085 (0.061–0.116) |
+| Shooting with the true physics, told which button comes next | 0.010 (0.004–0.025) | 0.040 (0.025–0.064) | 0.035 (0.021–0.058) |
 | A† | 0.900 (0.867–0.926) | 0.060 (0.041–0.088) | 0.005 (0.001–0.018) |
 | A-draws† | 0.983 (0.964–0.991) | 0.050 (0.033–0.076) | 0.003 (0.000–0.014) |
 | B† | 0.983 (0.964–0.991) | 0.660 (0.612–0.705) | 0.350 (0.305–0.398) |
-| The same search with perfect predictions† | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
+| The same search with perfect predictions | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 | Solver | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 
-The test set, the same way. Shooting and the search with perfect predictions weren't run on it. On every level, each
-world model solved about as many test tasks as dev tasks (Fisher's exact test, p > 0.2 for all nine).
+The test set, the same way. On every level, each world model solved about as many test tasks as dev tasks (Fisher's
+exact test, p > 0.2 for all nine).
 
 | Method | No door | One door | Two doors |
 |---|---|---|---|
 | Do nothing, random moves | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) |
 | Best hand-written rule, told which button comes next\* | 0.080 (0.057–0.111) | 0.083 (0.059–0.114) | 0.090 (0.066–0.122) |
-| Copying pieces of play, told which button comes next† | 0.005 (0.001–0.018) | 0.015 (0.007–0.032) | 0.075 (0.053–0.105) |
+| Copying pieces of play, told which button comes next | 0.005 (0.001–0.018) | 0.018 (0.009–0.036) | 0.077 (0.055–0.108) |
+| Shooting with the true physics, told which button comes next | 0.015 (0.007–0.032) | 0.037 (0.023–0.061) | 0.015 (0.007–0.032) |
 | A† | 0.902 (0.869–0.928) | 0.068 (0.047–0.096) | 0.000 (0.000–0.010) |
 | A-draws† | 0.988 (0.971–0.995) | 0.072 (0.051–0.102) | 0.000 (0.000–0.010) |
 | B† | 0.968 (0.945–0.981) | 0.670 (0.622–0.714) | 0.323 (0.279–0.370) |
+| The same search with perfect predictions | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 | Solver | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 
 </details>
 
 ### The world models
 
-The three world models learn from the play alone and see only images. Each was trained once, on a laptop's GPU.
+The three world models learn from the play alone and see only images. Each was trained once, on a laptop's GPU, and
+`doormazes/baselines/train.py` is how.
 
 - **A** is a map model with a place for each cell (254,000 parameters, 71 minutes of training). Its predictor looks at
   each place and its neighbours, so it can't foresee that a door far away opens. Told which button comes next, it solves
-  0.930, 0.870 and 0.890 of the first 100 dev tasks of each level: it lacks the rule of the buttons, not the plan.
+  0.930, 0.900 and 0.960 of the first 100 dev tasks of each level: it lacks the rule of the buttons, not the plan.
 - **A, trained on to draw the frames** is A after 2,000 more steps in which it also learns to draw the frames from its
   maps, so that its maps keep the colours of doors and buttons.
 - **B** adds to it a small predictor that sums up the whole map (87,000 parameters, 51 minutes). It learns from the
@@ -219,6 +254,27 @@ a door has opened, only if at least 2 of the steps that tried it, and 40% of the
 alarm opens a door in its imagination, and it plans through a door that is still closed. The solver and the search with
 perfect predictions show that every task can be solved in time. Seen through B, perfect predictions still solve 1.000,
 0.980 and 0.990 of the first 100 dev tasks of each level, so B's eyes aren't what holds it back.
+
+<details>
+<summary><strong>Training the world models</strong></summary>
+<br>
+
+```bash
+python -m doormazes.baselines.train --out runs/seed-1 --seed 1
+```
+
+This makes the play and trains the three models on it, each from the one before: A, A-draws and B. On an M2 laptop, it
+takes about 2.5 hours and 4.5 GB of the GPU's memory. If it was interrupted, the same command goes on with the first
+model that isn't finished. Each model becomes a checkpoint in the folder, which the search takes by its path, such as
+`--policy-arg runs/seed-1/B.npz`.
+
+`train.py` has what all of them learn, and `second.py` how B learns what is far away. Both are a rewrite of the code
+that trained the models of the results, with the same settings. From the same start, the two versions give the same
+weights to the last bit. That was checked on a CPU with 40 episodes of the play, for the first 10 steps of each of the
+three trainings and for what comes after them, and on the laptop's GPU with all of the play, for the first 30 steps of
+A. With another seed, or on another machine, expect other weights.
+
+</details>
 
 <details>
 <summary><strong>Running the world models,</strong> and how close a run comes to the results</summary>
@@ -351,20 +407,32 @@ play (402,000 frames) and 90 steps per task:
 "Copying" is the better of the two lookups; both solve 0.0%. "Solution in the play" counts the tasks that some recorded
 piece solves, as it was recorded or moved. None of wmaudit's checks flags a problem: of 400 recorded pieces per level
 moved to a start and tried, 81.0%, 75.8% and 73.5% went where the maze's symmetry says they should, well above the 40%
-that wmaudit asks for. This was made with wmaudit 0.4.0 and an adapter for this benchmark that isn't in this repository.
+that wmaudit asks for.
+
+This was made with wmaudit 0.4.0. The adapter that shows it this benchmark is `doormazes/audit.py`, and this repeats the
+audit of one level, which takes more than an hour on a laptop:
+
+```bash
+pip install "doormazes[audit] @ git+https://github.com/plouis01/door-mazes"
+```
+
+```bash
+wmaudit doormazes.audit:two --seeds 1001  # 1001 is the dev set, 1002 the test set. Also :none and :one.
+```
 
 The lookups look only at the true state, so they know more than a model that sees images. A score of 0% doesn't prove
-that no memory could help, but the pieces are there: the copying policy of the results solves 99.8% to 100% once a
-planner tells it where to go next.
+that no memory could help, but the pieces are there: the copying policy of the results solves every task once a planner
+tells it where to go next.
 
 ## Limits
 
 - Each world model was trained once. B beats A by far more than the luck of the tasks, but one model of each kind
   doesn't show which kind is better.
-- The rows marked † come from code that isn't in this repository. The world models and their search are here, and
-  through this grader they gave the original outcomes, task for task, on the 300 tasks on which the search was tuned,
-  and B on its first 20 dev tasks with one door and with two. But they haven't been run through it on all of the dev
-  and test sets.
+- The rows marked † are the original runs. Through this grader, the world models gave the original outcomes, task for
+  task, on the 300 tasks on which the search was tuned, and B on its first 20 dev tasks with one door and with two. But
+  they haven't been run through it on all of the dev and test sets.
+- The first version of this benchmark, without doors, isn't in this repository, nor is LeWM's planner. So the 0 and the
+  97% of the same model with two planners can't be repeated here.
 - The test set isn't fresh for the three world models: they played it once, after their settings were chosen.
 - The search's settings were chosen on other tasks, the first 100 of each level of seed 100, never on the dev or test
   sets.
@@ -389,10 +457,10 @@ planner tells it where to go next.
 ## Contribute
 
 Is a number here wrong, or do you have a model to add to the results? Please open an issue. To change the code, install
-it from a clone and run the tests, which take about a minute on a laptop's CPU:
+it from a clone and run the tests, which take a few minutes on a laptop's CPU:
 
 ```bash
-pip install -e ".[test]"
+pip install -e ".[test,audit]"
 ```
 
 ```bash

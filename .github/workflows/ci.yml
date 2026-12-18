@@ -58,7 +58,7 @@ jobs:
           if [ "$RUNNER_OS" = "Linux" ]; then
             pip install "${{ matrix.torch }}" --index-url https://download.pytorch.org/whl/cpu
           fi
-          pip install ".[test]" "${{ matrix.numpy }}" "${{ matrix.torch }}"
+          pip install ".[test,audit]" "${{ matrix.numpy }}" "${{ matrix.torch }}"
       - run: pytest --durations=10
       - name: Grade a policy that lives outside the repository
         run: |

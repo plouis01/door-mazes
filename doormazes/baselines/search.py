@@ -288,7 +288,11 @@ class SearchPolicy:
         return self.plan[:, (self.played - 1) % searcher.replan].copy()
 
 
+def checkpoint(name: str) -> str:
+    """The path of a checkpoint. `name` is A, A-draws or B, the models of the results, or a path already."""
+    return name if os.path.exists(name) else os.path.join(WEIGHTS, f"{name}.npz")
+
+
 def make_policy(n_envs: int, device: str, arg: str = "B") -> SearchPolicy:
     """`arg` is A, A-draws or B, the models of the results, or the path of a checkpoint."""
-    path = arg if os.path.exists(arg) else os.path.join(WEIGHTS, f"{arg}.npz")
-    return SearchPolicy(n_envs, device, path)
+    return SearchPolicy(n_envs, device, checkpoint(arg))

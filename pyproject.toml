@@ -24,6 +24,7 @@ Repository = "https://github.com/plouis01/door-mazes"
 Issues = "https://github.com/plouis01/door-mazes/issues"
 
 [project.optional-dependencies]
+audit = ["wmaudit>=0.4.0"]  # For doormazes/audit.py.
 test = ["pytest>=7"]
 
 [tool.setuptools.packages.find]
