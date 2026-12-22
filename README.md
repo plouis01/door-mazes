@@ -58,9 +58,9 @@ search, and LeWM's.
   search solves 90% of the level without doors, but 6% with one door and 0.5% with two. Told which button comes next,
   it solves most of them, so it lacks the rule of the buttons, not the plan. With a second predictor that looks across
   the whole map, it solves 98.3%, 66% and 35%.
-- **The same model scores 98% or 0%, depending on its planner.** On the level without doors, the best of them, B,
-  solves 98.3% with a search over the cells that it imagines, and none of the 400 tasks with LeWM's planner and LeWM's
-  own settings. So every result says how the method plans.
+- **The same model scores 98% or 0%, depending on its planner.** On the level without doors, the best of them, B, solves
+  98.3% with a search over the cells that it imagines. With LeWM's planner and LeWM's own settings, it solves none of
+  the 1,200 tasks, with doors or without. So every result says how the method plans.
 - **It runs on a laptop.** Grading a policy on all 1,200 dev tasks takes under 20 seconds on a laptop's CPU, plus the
   policy's own time. The play data takes under a second, and comes out the same, bit for bit, on a Mac, Linux and
   Windows.
@@ -131,8 +131,8 @@ judgement at the first, second, third or fourth fork of each part of the way. Ea
 tasks that fit a level, 20% are kept with no door, 8% with one door and 5% with two.
 
 `maze.py` is plain NumPy in float64. Two substeps per step keep the agent from ever jumping a wall, and a post on every
-corner of a cell keeps it from cutting corners. `tests/test_maze.py` checks that the agent only ever crosses sides that
-are open at the time.
+corner of a cell keeps it from cutting corners. `doormazes/tests/test_maze.py` checks that the agent only ever crosses
+sides that are open at the time.
 
 </details>
 
@@ -150,12 +150,14 @@ The share of the dev set solved, 400 tasks per level, in 90 steps:
 | A: a map world model, with a search (`baselines.search`, `A`)† | play | 0.900 | 0.060 | 0.005 |
 | A, trained on to draw the frames, with a search (`A-draws`)† | play | 0.983 | 0.050 | 0.003 |
 | B: the same, plus a predictor that looks across the whole map, with a search (`B`)† | play | 0.983 | 0.660 | 0.350 |
+| B, with LeWM's planner instead of the search (`baselines.cem`, `B`) | play | 0.000 | 0.000 | 0.000 |
 | The same search with perfect predictions (`--baseline perfect`) | nothing; it knows the physics | 1.000 | 1.000 | 1.000 |
 | Solver (`reference.py`) | nothing; it knows the maze | 1.000 | 1.000 | 1.000 |
 
 So the level without doors is the control: a model that fails it can't plan, or can't see. The doors set the models
 apart: B solves 60 and 34.5 points more than A on the two door levels, far more than chance can explain on 400 tasks.
-On the test set, each world model solved about as many tasks as on the dev set.
+On the test set, each world model with the search solved about as many tasks as on the dev set. LeWM's planner was run
+on the dev set only.
 
 \* It knows the walls of the cells that it has come through, and someone has planned the order of the buttons for it.
 The best of 16 rules on each level, and no rule is the best on all three: on dev, greedy towards the goal, else follow
@@ -213,11 +215,12 @@ The dev set, with 95% Wilson intervals:
 | A† | 0.900 (0.867–0.926) | 0.060 (0.041–0.088) | 0.005 (0.001–0.018) |
 | A-draws† | 0.983 (0.964–0.991) | 0.050 (0.033–0.076) | 0.003 (0.000–0.014) |
 | B† | 0.983 (0.964–0.991) | 0.660 (0.612–0.705) | 0.350 (0.305–0.398) |
+| B, with LeWM's planner | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) |
 | The same search with perfect predictions | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 | Solver | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 
-The test set, the same way. On every level, each world model solved about as many test tasks as dev tasks (Fisher's
-exact test, p > 0.2 for all nine).
+The test set, the same way, without LeWM's planner. On every level, each world model with the search solved about as
+many test tasks as dev tasks (Fisher's exact test, p > 0.2 for all nine).
 
 | Method | No door | One door | Two doors |
 |---|---|---|---|
@@ -257,11 +260,13 @@ perfect predictions show that every task can be solved in time. Seen through B, 
 
 The planner matters as much as the model. LeWM's is in this repository too (`doormazes/baselines/cem.py`), with LeWM's
 own settings: it tries random sequences of 25 actions, and goes on from those after which the model's map is most like
-that of the goal image. With it, B solves none of the 400 dev tasks without doors, where the search solves 98.3%. It
-does reach goals that are 2 cells away. But LeWM uses these settings for goals 25 steps ahead, and here they are 60
-steps away, at least 17 cells. To B, places 3 to 8 cells from a goal all look about equally unlike it, so from afar this
-planner can't tell which way leads closer. `tests/test_cem.py` shows both. That is a result for the models here. It says
-nothing about LeWM's own model, which hasn't been tried on Door Mazes yet.
+that of the goal image. With it, B solves none of the 1,200 dev tasks, where the search solves 98.3%, 66% and 35% of the
+three levels. LeWM uses these settings for goals 25 steps ahead, and here they are 60 steps away, at least 17 cells. But
+planning 60 steps ahead (`horizon=60` in `CEM`) doesn't help either: B still solves none of the first 100 dev tasks
+without doors. With LeWM's settings, it does reach goals that are 2 cells away. To B, though, places 3 to 8 cells from a
+goal all look about equally unlike it, so from afar this planner can't tell which way leads closer.
+`doormazes/tests/test_cem.py` shows both. That is a result for B. It says nothing about LeWM's own model, which hasn't
+been tried on Door Mazes yet.
 
 <details>
 <summary><strong>Training the world models</strong></summary>
@@ -297,7 +302,7 @@ python -m doormazes.grade --policy doormazes.baselines.search --policy-arg B --s
     --planner "breadth-first search over imagined cells, 8,000 states"
 ```
 
-LeWM's planner runs the same way:
+LeWM's planner runs the same way, one level at a time:
 
 ```bash
 python -m doormazes.grade --policy doormazes.baselines.cem --policy-arg B --split dev --level none \
@@ -305,9 +310,10 @@ python -m doormazes.grade --policy doormazes.baselines.cem --policy-arg B --spli
     --planner "LeWM's: cross-entropy method, distance of latent states"
 ```
 
-It plans every 25 steps, and each time it imagines 117,000 steps of the model per task. That took 96 minutes for the
-level without doors, on the GPU of a laptop (an M2). `tests/test_cem.py` compares its plans, number for number, with the
-loop of stable-worldmodel 0.0.5, which LeWM's evaluation uses.
+It plans every 25 steps, and each time it imagines 117,000 steps of the model per task. That took about an hour and a
+half per level on the GPU of a laptop (an M2), so all three at once would take longer than the 4 hours that the grader
+allows by default (`--budget-s`). `doormazes/tests/test_cem.py` compares its plans, number for number, with the loop of
+stable-worldmodel 0.0.5, which LeWM's evaluation uses.
 
 Every 12 steps, the search plans for all tasks, 20 at a time. For 1,200 tasks, one such step can take many minutes, so
 it needs a much longer `--step-timeout` than the default. On the GPU of a laptop (an M2), the original runs of all 1,200
@@ -375,7 +381,7 @@ The tasks of all levels run as one batch of 1,200, level after level: rows 0–3
 that process imports the benchmark's internals (its mazes, tasks, rules, renderer, play data, grader or solver), the
 result lists them under `"privileged"`.
 
-**Say how your method plans.** The same model can score anywhere from 0 to 97% depending on its planner. So every result
+**Say how your method plans.** The same model can score anywhere from 0 to 98% depending on its planner. So every result
 says what the method learned from (`--trained-on`) and how it chooses actions (`--planner`). The result also has every
 task's outcome, one character per task, so that two methods graded on the same tasks can be compared task by task, with
 McNemar's test, which tells smaller differences apart than comparing the two shares.
