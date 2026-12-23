@@ -31,8 +31,8 @@
 </p>
 
 <p align="center"><sub>A task with two doors, tried in two ways. Left, copying the training data: the agent gets stuck beside the
-goal, whose door is closed.<br>Right, the world model B: it presses both buttons and gets there. It solves 35% of these
-tasks, and copying none.</sub></p>
+goal, whose door is closed.<br>Right, the world model B: it presses both buttons and gets there. It solves 34% of these
+tasks, or 60% when trained with another seed, and copying none.</sub></p>
 
 World models are scored by how often they reach a goal in a small simulated world. Memory can earn that score: in LeWM's
 four worlds, copying actions from the training data solves 99.4% to 100% of the tasks, as
@@ -57,9 +57,11 @@ search, and LeWM's.
 - **A world model has to learn what a button does.** Trained on the play alone, from images, a small map model with a
   search solves 90% of the level without doors, but 6% with one door and 0.5% with two. Told which button comes next,
   it solves most of them, so it lacks the rule of the buttons, not the plan. With a second predictor that looks across
-  the whole map, it solves 98.3%, 66% and 35%.
+  the whole map, it solves 97.8%, 66.5% and 34.3%.
+- **One training isn't enough.** Trained again with nothing changed but the seed, that model solves 99.3%, 82.5% and
+  60.3%. So between two models that were trained once each, a gap of 25 points can be the luck of the training.
 - **The same model scores 98% or 0%, depending on its planner.** On the level without doors, the best of them, B, solves
-  98.3% with a search over the cells that it imagines. With LeWM's planner and LeWM's own settings, it solves none of
+  97.8% with a search over the cells that it imagines. With LeWM's planner and LeWM's own settings, it solves none of
   the 1,200 tasks, with doors or without. So every result says how the method plans.
 - **It runs on a laptop.** Grading a policy on all 1,200 dev tasks takes under 20 seconds on a laptop's CPU, plus the
   policy's own time. The play data takes under a second, and comes out the same, bit for bit, on a Mac, Linux and
@@ -92,7 +94,7 @@ python -m doormazes.grade --policy doormazes.baselines.search --policy-arg B \
     --level one --tasks 20 --step-timeout 3600
 ```
 
-It solves 14 of them, the same 14 as in the original run behind the [results](#results). Its search is slow. On a laptop
+It solves 14 of them, the same 14 as in the run behind the [results](#results). Its search is slow. On a laptop
 with an M2, this took 81 seconds on the GPU (add `--device mps`) and 9 minutes on the CPU, with the same 14.
 
 ## The task
@@ -147,25 +149,26 @@ The share of the dev set solved, 400 tasks per level, in 90 steps:
 | Best hand-written rule, told which button comes next (`reference.py --rule all`)\* | nothing | 0.075 | 0.085 | 0.095 |
 | Copying pieces of play, moved, turned and mirrored, told which button comes next (`--baseline copying`) | play | 0.010 | 0.030 | 0.085 |
 | Shooting with the true physics, 24 steps ahead, told which button comes next (`--baseline shooting`) | nothing | 0.010 | 0.040 | 0.035 |
-| A: a map world model, with a search (`baselines.search`, `A`)† | play | 0.900 | 0.060 | 0.005 |
-| A, trained on to draw the frames, with a search (`A-draws`)† | play | 0.983 | 0.050 | 0.003 |
-| B: the same, plus a predictor that looks across the whole map, with a search (`B`)† | play | 0.983 | 0.660 | 0.350 |
+| A: a map world model, with a search (`baselines.search`, `A`)† | play | 0.897 / 1.000 | 0.060 / 0.065 | 0.005 / 0.003 |
+| A, trained on to draw the frames, with a search (`A-draws`)† | play | 0.985 / 0.993 | 0.050 / 0.068 | 0.003 / 0.003 |
+| B: the same, plus a predictor that looks across the whole map, with a search (`B`)† | play | 0.978 / 0.993 | 0.665 / 0.825 | 0.343 / 0.603 |
 | B, with LeWM's planner instead of the search (`baselines.cem`, `B`) | play | 0.000 | 0.000 | 0.000 |
 | The same search with perfect predictions (`--baseline perfect`) | nothing; it knows the physics | 1.000 | 1.000 | 1.000 |
 | Solver (`reference.py`) | nothing; it knows the maze | 1.000 | 1.000 | 1.000 |
 
 So the level without doors is the control: a model that fails it can't plan, or can't see. The doors set the models
-apart: B solves 60 and 34.5 points more than A on the two door levels, far more than chance can explain on 400 tasks.
-On the test set, each world model with the search solved about as many tasks as on the dev set. LeWM's planner was run
-on the dev set only.
+apart: B solves 60.5 and 33.8 points more than A on the two door levels, and 76 and 60 points more when both are trained
+with the other seed. That is far more than chance can explain on 400 tasks. But the seed matters too: it alone makes 16
+and 26 points of difference to B. On the test set, each world model with the search solved about as many tasks as on the
+dev set. LeWM's planner was run on the dev set only, with the B of seed 0.
 
 \* It knows the walls of the cells that it has come through, and someone has planned the order of the buttons for it.
 The best of 16 rules on each level, and no rule is the best on all three: on dev, greedy towards the goal, else follow
 the left wall (no door, one door) or the right wall (two doors), and on test the same with the other wall. Without being
 told which button comes next, no rule solves more than 1.8% of a level with doors, on either set.
 
-† The original runs, with the code in which this benchmark was first built. The models, their training and their search
-are in this repository, and [below](#the-world-models) is how close they come to these runs.
+† Trained twice, with seeds 0 and 1: both scores, in this order. This repository has the models of seed 0, the search,
+and the code that trains them. [More about them](#the-world-models) is below.
 
 <details>
 <summary><strong>Running the baselines,</strong> and what each of them does</summary>
@@ -212,15 +215,19 @@ The dev set, with 95% Wilson intervals:
 | Best hand-written rule, told which button comes next\* | 0.075 (0.053–0.105) | 0.085 (0.061–0.116) | 0.095 (0.070–0.128) |
 | Copying pieces of play, told which button comes next | 0.010 (0.004–0.025) | 0.030 (0.017–0.052) | 0.085 (0.061–0.116) |
 | Shooting with the true physics, told which button comes next | 0.010 (0.004–0.025) | 0.040 (0.025–0.064) | 0.035 (0.021–0.058) |
-| A† | 0.900 (0.867–0.926) | 0.060 (0.041–0.088) | 0.005 (0.001–0.018) |
-| A-draws† | 0.983 (0.964–0.991) | 0.050 (0.033–0.076) | 0.003 (0.000–0.014) |
-| B† | 0.983 (0.964–0.991) | 0.660 (0.612–0.705) | 0.350 (0.305–0.398) |
-| B, with LeWM's planner | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) |
+| A, training seed 0 | 0.897 (0.864–0.924) | 0.060 (0.041–0.088) | 0.005 (0.001–0.018) |
+| A, training seed 1 | 1.000 (0.990–1.000) | 0.065 (0.045–0.094) | 0.003 (0.000–0.014) |
+| A-draws, training seed 0 | 0.985 (0.968–0.993) | 0.050 (0.033–0.076) | 0.003 (0.000–0.014) |
+| A-draws, training seed 1 | 0.993 (0.978–0.997) | 0.068 (0.047–0.096) | 0.003 (0.000–0.014) |
+| B, training seed 0 | 0.978 (0.958–0.988) | 0.665 (0.617–0.709) | 0.343 (0.298–0.390) |
+| B, training seed 1 | 0.993 (0.978–0.997) | 0.825 (0.785–0.859) | 0.603 (0.554–0.649) |
+| B, training seed 0, with LeWM's planner | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) | 0.000 (0.000–0.010) |
 | The same search with perfect predictions | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 | Solver | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 
 The test set, the same way, without LeWM's planner. On every level, each world model with the search solved about as
-many test tasks as dev tasks (Fisher's exact test, p > 0.2 for all nine).
+many test tasks as dev tasks: the smallest of the 18 p-values is 0.03 in Fisher's exact test, and 0.55 after Holm's
+correction.
 
 | Method | No door | One door | Two doors |
 |---|---|---|---|
@@ -228,9 +235,12 @@ many test tasks as dev tasks (Fisher's exact test, p > 0.2 for all nine).
 | Best hand-written rule, told which button comes next\* | 0.080 (0.057–0.111) | 0.083 (0.059–0.114) | 0.090 (0.066–0.122) |
 | Copying pieces of play, told which button comes next | 0.005 (0.001–0.018) | 0.018 (0.009–0.036) | 0.077 (0.055–0.108) |
 | Shooting with the true physics, told which button comes next | 0.015 (0.007–0.032) | 0.037 (0.023–0.061) | 0.015 (0.007–0.032) |
-| A† | 0.902 (0.869–0.928) | 0.068 (0.047–0.096) | 0.000 (0.000–0.010) |
-| A-draws† | 0.988 (0.971–0.995) | 0.072 (0.051–0.102) | 0.000 (0.000–0.010) |
-| B† | 0.968 (0.945–0.981) | 0.670 (0.622–0.714) | 0.323 (0.279–0.370) |
+| A, training seed 0 | 0.900 (0.867–0.926) | 0.065 (0.045–0.094) | 0.000 (0.000–0.010) |
+| A, training seed 1 | 0.985 (0.968–0.993) | 0.095 (0.070–0.128) | 0.003 (0.000–0.014) |
+| A-draws, training seed 0 | 0.988 (0.971–0.995) | 0.075 (0.053–0.105) | 0.000 (0.000–0.010) |
+| A-draws, training seed 1 | 1.000 (0.990–1.000) | 0.095 (0.070–0.128) | 0.005 (0.001–0.018) |
+| B, training seed 0 | 0.965 (0.942–0.979) | 0.672 (0.625–0.717) | 0.330 (0.286–0.378) |
+| B, training seed 1 | 0.995 (0.982–0.999) | 0.820 (0.779–0.855) | 0.608 (0.559–0.654) |
 | The same search with perfect predictions | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 | Solver | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) | 1.000 (0.990–1.000) |
 
@@ -238,8 +248,9 @@ many test tasks as dev tasks (Fisher's exact test, p > 0.2 for all nine).
 
 ### The world models
 
-The three world models learn from the play alone and see only images. Each was trained once, on a laptop's GPU, and
-`doormazes/baselines/train.py` is how.
+The three world models learn from the play alone and see only images. Each was trained twice, with seeds 0 and 1, on a
+laptop's GPU, and `doormazes/baselines/train.py` is how. Numbers that don't name a seed are those of seed 0, whose
+models are in this repository.
 
 - **A** is a map model with a place for each cell (254,000 parameters, 71 minutes of training). Its predictor looks at
   each place and its neighbours, so it can't foresee that a door far away opens. Told which button comes next, it solves
@@ -258,13 +269,18 @@ alarm opens a door in its imagination, and it plans through a door that is still
 perfect predictions show that every task can be solved in time. Seen through B, perfect predictions still solve 1.000,
 0.980 and 0.990 of the first 100 dev tasks of each level, so B's eyes aren't what holds it back.
 
+The seed of the training matters a lot. The settings, the play and the search were the same both times. Yet of the 800
+dev and test tasks without doors, A solves 719 with seed 0 and 794 with seed 1. B solves 535 and 658 of those with one
+door, and 269 and 484 of those with two (McNemar's exact test, p < 0.001 for all three, after Holm's correction for the
+nine comparisons of three models on three levels).
+
 The planner matters as much as the model. LeWM's is in this repository too (`doormazes/baselines/cem.py`), with LeWM's
 own settings: it tries random sequences of 25 actions, and goes on from those after which the model's map is most like
-that of the goal image. With it, B solves none of the 1,200 dev tasks, where the search solves 98.3%, 66% and 35% of the
-three levels. LeWM uses these settings for goals 25 steps ahead, and here they are 60 steps away, at least 17 cells. But
-planning 60 steps ahead (`horizon=60` in `CEM`) doesn't help either: B still solves none of the first 100 dev tasks
-without doors. With LeWM's settings, it does reach goals that are 2 cells away. To B, though, places 3 to 8 cells from a
-goal all look about equally unlike it, so from afar this planner can't tell which way leads closer.
+that of the goal image. With it, B solves none of the 1,200 dev tasks, where the search solves 97.8%, 66.5% and 34.3%
+of the three levels. LeWM uses these settings for goals 25 steps ahead, and here they are 60 steps away, at least 17
+cells. But planning 60 steps ahead (`horizon=60` in `CEM`) doesn't help either: B still solves none of the first 100 dev
+tasks without doors. With LeWM's settings, it does reach goals that are 2 cells away. To B, though, places 3 to 8 cells
+from a goal all look about equally unlike it, so from afar this planner can't tell which way leads closer.
 `doormazes/tests/test_cem.py` shows both. That is a result for B. It says nothing about LeWM's own model, which hasn't
 been tried on Door Mazes yet.
 
@@ -281,11 +297,12 @@ takes about 2.5 hours and 4.5 GB of the GPU's memory. If it was interrupted, the
 model that isn't finished. Each model becomes a checkpoint in the folder, which the search takes by its path, such as
 `--policy-arg runs/seed-1/B.npz`.
 
-`train.py` has what all of them learn, and `second.py` how B learns what is far away. Both are a rewrite of the code
-that trained the models of the results, with the same settings. From the same start, the two versions give the same
-weights to the last bit. That was checked on a CPU with 40 episodes of the play, for the first 10 steps of each of the
-three trainings and for what comes after them, and on the laptop's GPU with all of the play, for the first 30 steps of
-A. With another seed, or on another machine, expect other weights.
+`train.py` has what all of them learn, and `second.py` how B learns what is far away. The command above trained the
+models of seed 1. Those of seed 0 are older: `train.py` and `second.py` are a rewrite of the code that trained them,
+with the same settings. From the same start, the two versions give the same weights to the last bit. That was checked on
+a CPU with 40 episodes of the play, for the first 10 steps of each of the three trainings and for what comes after them,
+and on the laptop's GPU with all of the play, for the first 30 steps of A. With another seed, or on another machine,
+expect other weights, and other scores.
 
 </details>
 
@@ -293,8 +310,8 @@ A. With another seed, or on another machine, expect other weights.
 <summary><strong>Running the world models,</strong> and how close a run comes to the results</summary>
 <br>
 
-`doormazes/baselines` holds the three models, each a plain `.npz` file of about 1 MB, and the search, as a policy for
-the grader. `--policy-arg` is `A`, `A-draws` or `B`:
+`doormazes/baselines` holds the three models of seed 0, each a plain `.npz` file of about 1 MB, and the search, as a
+policy for the grader. `--policy-arg` is `A`, `A-draws` or `B`:
 
 ```bash
 python -m doormazes.grade --policy doormazes.baselines.search --policy-arg B --split dev \
@@ -316,25 +333,23 @@ allows by default (`--budget-s`). `doormazes/tests/test_cem.py` compares its pla
 stable-worldmodel 0.0.5, which LeWM's evaluation uses.
 
 Every 12 steps, the search plans for all tasks, 20 at a time. For 1,200 tasks, one such step can take many minutes, so
-it needs a much longer `--step-timeout` than the default. On the GPU of a laptop (an M2), the original runs of all 1,200
-dev tasks took about 20 minutes with A and 75 with B, which imagines many more states once something has changed.
+it needs a much longer `--step-timeout` than the default. On the GPU of a laptop (an M2), all 1,200 tasks of a set took
+23 to 28 minutes with A or A-draws and 69 to 96 with B, which imagines many more states once something has changed.
 Besides the weights, a checkpoint holds what else the search needs, found from the play after training, without true
 positions: how to turn the model's own frame of reference into cells of its map, and how much a place far from the agent
 has to change for the search to notice.
 
-A run through this grader isn't quite the original run of the results. The original search drew its own images from the
-true state, rounding them twice, and planned only for the tasks that weren't solved yet. Through the grader, it gets
-images rounded once, and it can't tell which tasks are solved, so it plans for all of them. Tiny differences in the
-numbers can change what a search finds, yet on the first 100 tasks of each level of seed 100, on which the search was
-tuned, they changed nothing. A solved 91, 7 and 0 of them, and B 99, 72 and 35, task for task the same in the original
-runs, in runs of the original code shown the tasks as the grader shows them, and in runs of this policy through the
-grader. A-draws runs the same code as A, with weights that give the original numbers.
+All scores of the world models in the results are from this grader. Those of seed 0 had been scored before, with the
+code in which this benchmark was first built. There, the search drew its own images from the true state, rounding them
+twice, and planned only for the tasks that weren't solved yet. Through the grader, it gets images rounded once, and it
+can't tell which tasks are solved, so it plans for all of them. That made little difference: of the 7,200 dev and test
+tasks of the three models, 39 ended differently, and no score changed by more than 3 of 400 tasks.
 
-What does change outcomes is which tasks are searched together. The search tries steps 1,024 at a time, for all 20 tasks
-of a group together, and after each part it believes what enough of the steps tried so far agree on. Where those parts
-end depends on the other tasks of the group, and so can what it believes. A full run groups each level's tasks 20 by 20,
-in order, so grade a multiple of 20 tasks per level to get the outcomes of the results. Through this grader, on a
-laptop's GPU, B's first 20 dev tasks with one door and with two ended task for task as in the original runs. Graded with
+What also changes outcomes is which tasks are searched together. The search tries steps 1,024 at a time, for all 20
+tasks of a group together, and after each part it believes what enough of the steps tried so far agree on. Where those
+parts end depends on the other tasks of the group, and so can what it believes. A full run groups each level's tasks 20
+by 20, in order, so grade a multiple of 20 tasks per level to get the outcomes of the results. Graded on their own on a
+laptop's GPU, B's first 20 dev tasks with one door and with two ended task for task as in the full run. Graded with
 `--tasks 10`, which groups them otherwise, 7 of the 30 tasks (the first 10 of each level) ended differently, though B
 solved about as many: 10, 8 and 5 of 10, against 10, 7 and 5. The hardware made no difference: the laptop's CPU and its
 GPU ended all 30 the same way.
@@ -385,6 +400,9 @@ result lists them under `"privileged"`.
 says what the method learned from (`--trained-on`) and how it chooses actions (`--planner`). The result also has every
 task's outcome, one character per task, so that two methods graded on the same tasks can be compared task by task, with
 McNemar's test, which tells smaller differences apart than comparing the two shares.
+
+**Train more than once if you can,** and give the score of every training. With two doors, the same recipe took B to
+34% with one seed and to 60% with another.
 
 [`doormazes/baselines/search.py`](https://github.com/plouis01/door-mazes/blob/main/doormazes/baselines/search.py) is a
 complete example: a world model loaded from a checkpoint, with a planner that sees nothing but images.
@@ -452,12 +470,12 @@ tells it where to go next.
 
 ## Limits
 
-- Each world model was trained once. B beats A by far more than the luck of the tasks, but one model of each kind
-  doesn't show which kind is better.
-- The rows marked † are the original runs. Through this grader, the world models gave the original outcomes, task for
-  task, on the 300 tasks on which the search was tuned, and B on its first 20 dev tasks with one door and with two. But
-  they haven't been run through it on all of the dev and test sets.
-- The test set isn't fresh for the three world models: they played it once, after their settings were chosen.
+- Each world model was trained only twice. That shows that the seed matters, but not what a typical training scores.
+  With doors, though, the worse B solves far more than the better A.
+- The models of seed 1 aren't in this repository, only the command that trained them (see
+  [the world models](#the-world-models)). On another machine, it can give models that score differently.
+- The test set isn't fresh for the three world models: those of seed 0 played it twice and those of seed 1 once, after
+  the settings were chosen.
 - The search's settings were chosen on other tasks, the first 100 of each level of seed 100, never on the dev or test
   sets.
 - How a world model's search ends a task can depend on the other tasks that it searches with (see
